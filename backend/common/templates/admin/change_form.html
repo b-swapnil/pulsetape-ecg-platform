@@ -1,0 +1,8 @@
+{% extends "admin/change_form.html" %}
+
+{% block after_field_sets %}
+<script nonce="{{ csp_nonce }}">
+let customContext = {};
+{% if custom_context %}customContext = {{ custom_context|safe }};{% endif %}
+</script>
+{% endblock %}

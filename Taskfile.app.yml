@@ -1,0 +1,304 @@
+version: '3'
+
+shopt:
+  - globstar
+
+vars:
+  LOG_DIR: "{{.ROOT_DIR}}/logs"
+  APP_LOG_BASE: "{{.ROOT_DIR}}/logs/expo_dev"
+
+tasks:
+  #============================================================#
+  #================= Setup / install ==========================#
+  #============================================================#
+  install:
+    dir: ./pulsetape-ecg
+    desc: Installs NPM-based dependencies for local development
+    deps: [':check_dev_env']
+    sources:
+      - package.json
+    cmd: |
+      if [[ -z "$CI" ]]; then
+        while true; do
+          printf "🚨 Warning: About to run NPM CI. Continue? [Yy]es, [Nn]o, [Mm]ark complete\n"
+          read -r yn
+          case $yn in
+            [Yy]* ) break;;
+            [Nn]* ) exit 1;;
+            [Mm]* ) exit 0;;
+          esac
+        done
+      fi
+
+      npm ci
+
+      # In case there are any updates to native code
+      if [[ "{{OS}}" == "darwin" ]]; then
+        pushd ios
+        pod install
+        popd
+      fi
+
+      # Important: This will also ensure the creation of `expo-env.d.ts` if it doesn't already exist
+      task app:clear_cache:transformer
+  gluestack:add:
+    dir: ./pulsetape-ecg
+    desc: Adds / vendors-in a new GlueStack component
+    cmd: |
+      npx gluestack-ui add {{.CLI_ARGS}}
+      # Lint / auto-fix file after adding
+      task app:lint:fix -- ./src/components
+  xcode:
+    dir: ./pulsetape-ecg
+    cmd: open ./ios/pulsetapeecg.xcworkspace
+  #============================================================#
+  #============= Linting / Static Analysis ====================#
+  #============================================================#
+  type_check:
+    dir: ./pulsetape-ecg
+    deps: [install]
+    cmd: npx tsc --noEmit
+  lint:
+    dir: ./pulsetape-ecg
+    deps: [install]
+    cmd: |
+      echo "LINTING"
+      npx --no-install eslint --max-warnings=0 {{.CLI_ARGS}} .
+    env:
+      STRICT_LINT: true
+  lint:fix:
+    dir: ./pulsetape-ecg
+    deps: [install]
+    cmd: |
+      npx --no-install eslint --max-warnings=0 --fix {{.CLI_ARGS}}
+      npx --no-install prettier --write {{.CLI_ARGS}}
+    env:
+      STRICT_LINT: true
+  #============================================================#
+  #====================== Running =============================#
+  #============================================================#
+  clear_cache:transformer:
+    dir: ./pulsetape-ecg
+    cmd: |
+      : ${SHELL:="bash"}
+      echo "🧹 Clearing transformer cache..."
+      $SHELL -c "$(cat <<- "EOF"
+        (npx expo start --clear) & pid=$!
+        sleep 8
+        echo "Killing PID $pid"
+        /bin/kill -9 $pid
+      EOF
+      )"
+
+      # Above can still leave behind an orphaned process
+      orphaned_proc_id=$(pgrep -f 'expo start')
+      if [[ -n "$orphaned_proc_id" ]]; then
+        echo "Killing orphaned process with ID $orphaned_proc_id"
+        /bin/kill -9 $orphaned_proc_id
+      fi
+    interactive: true
+  clear_cache:hard:
+    dir: ./pulsetape-ecg
+    desc: Use with caution - forcibly clears all relevant RN caches
+    cmd: |
+      # Make sure dev server is shut down
+      task app:kill:dev_server
+
+      # Clear transformer bundle cache
+      task app:clear_cache:transformer
+
+      echo "🧹 Clearing expo cache (.expo) ..."
+      rm -rf ./.expo
+
+      if [[ -d ./android ]]; then
+        echo "🧹 Clearing Android cache dirs..."
+        rm -rf ./android/.gradle/** || true
+        rm -rf ./android/build/** || true
+        rm -rf ./android/app/build/** || true
+        rm -rf ./android/app/.cxx/** || true
+        pushd android
+        echo "🧹 Running gradle clean"
+        ./gradlew clean
+        popd
+      fi
+
+      if [[ -d ./ios ]]; then
+        echo "🧹 Clearing iOS"
+        rm -f ./ios/build/**/main.jsbundle
+        # Clearing DerivedData is especially important if native code is involved
+        rm -rf ~/Library/Developer/Xcode/DerivedData/{{.APP_NAME_SHORT}}-* || true
+      fi
+
+      # RN leaves files all over the place...
+      echo "🧹 Clearing TMPDIR remnants..."
+      true &&
+        rm -rf $TMPDIR/haste-* &&
+        rm -rf $TMPDIR/metro-* &&
+        rm -rf $TMPDIR/react-native-packager-cache-*
+
+      if [[ "{{.CLI_ARGS}}" == *"--nuke-npm"  ]]; then
+        echo "🚨 Rebuilding node_modules completely !"
+        task app:install:js --force
+      fi
+
+      task app:kill:dev_server
+  kill:dev_server:
+    desc: (Forcefully) kills the Metro / RN bundle dev server (:8081)
+    cmd: |
+      server_pid=$(lsof -t -i ":${DEV_SERVER_PORT}") || exit 0
+      if [[ -z $server_pid ]]; then
+        echo "No dev server running on port ${DEV_SERVER_PORT}"
+      else
+        echo "Killing dev server (PID: $server_pid)"
+        /bin/kill -9 $server_pid
+      fi
+    env:
+      DEV_SERVER_PORT: 8081
+  prebuild:
+    dir: ./pulsetape-ecg
+    deps: [install]
+    sources:
+      - app.json
+      - app.config.*
+      - package-lock.json
+      - babel.config.*
+      - metro.config.*
+      - assets/**/icon*
+      - ../pan-tompkins-nitro/**
+    cmd: |
+      npx expo prebuild --clean
+  run:prep:
+    dir: ./pulsetape-ecg
+    internal: true
+    deps: [install]
+    cmds:
+      - task: kill:dev_server
+      - task: :show_logo_banner
+      - task: prebuild
+      - mkdir -p "$(dirname "{{.APP_LOG_BASE}}")"
+      - cd .. && ./scripting.sh compute_build_args
+
+  filter_dev_log:
+    dir: ./
+    cmd: |
+      RAW_LOG_PATH="{{.APP_LOG_BASE}}_raw.log"
+      touch "$RAW_LOG_PATH"
+      tail -f "$RAW_LOG_PATH" | grep --invert-match --line-buffered "Connecting to:" > "{{.APP_LOG_BASE}}.log"
+  run:dev:
+    dir: ./pulsetape-ecg
+    deps: [run:prep]
+    cmd: |
+      set -- {{.CLI_ARGS}}
+      # Make sure we are in the correct directory
+      if ! [[ -f app.json ]]; then
+        echo "This script must be run from the 'pulsetape-ecg' directory."
+        exit 1
+      fi
+
+      # iOS or Android
+      TARGET_PLATFORM=""
+      # Any non-parsed args that should be passed through to the final run command
+      EXPO_ARGS=()
+
+      while [[ ! $# -eq 0 ]]; do
+        case "$1" in
+        -t | --target | --target-platform)
+          TARGET_PLATFORM=$2
+          shift
+          ;;
+        -d | --device)
+          EXPO_ARGS+=("--device")
+          export EXPO_PUBLIC_BACKEND_API_BASE_URL="http://{{.LOCAL_IP}}:8000"
+          ;;
+        *)
+          EXPO_ARGS+=("$1")
+          shift
+          ;;
+        esac
+        shift
+      done
+
+      if [[ -z "$TARGET_PLATFORM" ]]; then
+        echo "Target platform not set!"
+        exit 1
+      fi
+
+      if [[ "$TARGET_PLATFORM" == "android" ]]; then
+        echo "🤖 Spinning up app development build for Android"
+      elif [[ "$TARGET_PLATFORM" == "ios" ]]; then
+        echo "🍎 Spinning up app development build for iOS"
+      else
+        echo "Invalid target platform: {{.TARGET_PLAT}}. Please use either 'ios' or 'android'."
+        exit 1
+      fi
+
+      # Note: This might seem a bit aggressive, but the RN tooling caches things ***HARD***
+      # and this can lead to very confusing debugging experiences. Best to just clear,
+      # at the very least, the transformer cache before each run (this doesn't add that much
+      # time anyways)
+      task app:clear_cache:transformer
+
+      echo "Running expo against $TARGET_PLATFORM"
+      RAW_LOG_PATH="{{.APP_LOG_BASE}}_raw.log"
+      if [[ "$TARGET_PLATFORM" == "android" ]]; then
+        CMD_TO_EXEC=$(printf 'npx expo run:android --variant debug -- %s' "${EXPO_ARGS[@]}")
+      else
+        CMD_TO_EXEC=$(printf 'npx expo run:ios --configuration Debug -- %s' "${EXPO_ARGS[@]}")
+      fi
+      echo "$CMD_TO_EXEC"
+      if [[ "{{OS}}" == "darwin" ]]; then
+        script -qk -F "$RAW_LOG_PATH" bash -c "$CMD_TO_EXEC"
+      else
+        script -eqf "$RAW_LOG_PATH" -c "$CMD_TO_EXEC"
+      fi
+    env:
+      # Enable build-time debug features
+      RUNTIME_ENV: dev
+      # Enable  in-app debug modes and debug UX
+      EXPO_PUBLIC_ENABLE_DEBUG: true
+      # Tell the mobile app where to reach the Django backend / API routes
+      EXPO_PUBLIC_BACKEND_API_BASE_URL: http://localhost:8000
+  migrations:generate:
+    desc: |
+      Generates Drizzle migrations. Use `--name` to specify migration name.
+      See: https://orm.drizzle.team/docs/drizzle-kit-generate
+    dir: ./pulsetape-ecg
+    deps: [install]
+    sources:
+      - drizzle.config.ts
+      - ./db/**
+    cmd: |
+      npx drizzle-kit generate {{.CLI_ARGS}}
+      # Format auto-generated files
+      task app:lint:fix -- ./drizzle
+  #============================================================#
+  #====================== Testing =============================#
+  #============================================================#
+  test:
+    dir: ./pulsetape-ecg
+    deps: [install]
+    # Note: It might seem odd to use `--verbose` alongside `--silent`, but what
+    # this does is disable logging from inside tests (`--silent`), while
+    # printing the test records to stdout (`--verbose`).
+    # Use `--silent=false` if you want to enable console logging within tests.
+    cmd: |
+      # Run the dev CLI, to verify the isomorphic utils are still working and the CLI is operational
+      echo "🧪 Checking for regressions in our isomorphic code"
+      npx tsx ./dev_tools/cli.ts parse -- 'vAAPBrI8nQAUlur4BQABABJIAyQE2QPAAhIC9AF8ApkDJQRzA0JsAoAfBtoC9AMrBC4DQkQCn0kGKwMXBOwD1AJCGALSfRKOAzcEmwOHAv4BBgLBAt0DLwRHA0JTAps/BiMDGwQJBPQCQjMCzGwSfQM4BL8DpgIGAvwBoALEAzgEXQNCXAKSKAb8Av8DCATuAkIiArxgEk4DHwS6A6UCAQL0AYkCqgMuBGwDQmgChB8G4AL0AxYEEwMAMwI='
+      npx tsx ./dev_tools/cli.ts parse -- 'GgAPBlkkUgDkkvYcAwABAEIc/+QIggj/AAg'
+      echo "✅ Isomorphic checks passed"
+
+      if [[ -n "$CI" ]] || [[ -n "$GENERATE_REPORT" ]]; then
+        JSON_OUT_PATH="{{.ROOT_DIR}}/artifacts/jest_output.json"
+        echo "🧪 Running tests and exporting to $JSON_OUT_PATH"
+        npx jest --silent --json {{.CLI_ARGS}} > $JSON_OUT_PATH
+        echo "📊 Generating test report CSV"
+        pushd ..
+        node ./jest_json_to_csv.mjs
+      else
+        npx jest --verbose --silent=false {{.CLI_ARGS}} 2>&1 | tee "{{.LOG_DIR}}/jest.log"
+      fi
+  test:debug:
+    dir: ./pulsetape-ecg
+    deps: [install]
+    cmd: NODE_OPTIONS="--inspect-brk" npx jest --verbose --silent=false --runInBand {{.CLI_ARGS}}

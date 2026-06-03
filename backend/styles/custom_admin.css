@@ -1,0 +1,14 @@
+@import './django_base.css';
+
+body[class*="app"] div {
+    & input[type="submit"] {
+        &.default {
+            @apply bg-info-500 hover:bg-info-300;
+        }
+    }
+    .submit-row {
+        & .deletelink {
+            @apply bg-error-500;
+        }
+    }
+}

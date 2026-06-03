@@ -1,0 +1,419 @@
+### @file ###
+#
+# This is a "Taskfile", for use with the `task` (aka `go-task`) runner.
+# It supports cross-platform scripting, task dependency / fingerprinting, and more.
+# See: https://github.com/go-task/task
+#
+# Many tasks are automatically run together, via dependency arrays, so you don't
+# have to remember to manually do things like install dependencies, re-build, etc.
+#
+# Tips:
+# - Use `task TASK_NAME` to run a specific task
+# - Use `task --list-all` in the project root to list all tasks.
+# - For a given task:
+#     - Use `--summary` to show the description / help.
+#     - Use `--force` to force the task to re-run, even if computed deps haven't changed.
+#############
+version: '3'
+
+silent: true
+
+shopt:
+  - globstar
+
+dotenv:
+  - .env
+
+env:
+  IS_EC2_SERVER:
+    sh: |
+      ROOT_DIR="$(realpath "{{.ROOT_DIR}}")"
+      # We should be in /opt/dandelion if on an EC2 instance
+      if [[ "$ROOT_DIR" == "/opt/dandelion"* ]]; then
+        echo 1
+      else
+        echo 0
+      fi
+  # Right now, we are only targeting iOS
+  SKIP_ANDROID_CHECKS: 1
+  # Note: This still leaves it disabled for IDEs
+  STRICT_LINTING: true
+  ASCII_LOGO:
+    sh: |
+      cat << "EOF"
+                                                                     =
+                                                                   #****
+                                                          *#     #  ***  +=    #*#
+                                                        ** **  #***  *  +++   *****
+                                                   ***   ***      **#***#      ***   ***#
+                                                  *****    #*      *****      ##    *****
+                                                    ##*+++  #       ***             ##
+                                               ****  ++++++*   **#   *   #**    #*****  +++*
+                                                     +++++++   **    *    *#    *****#
+                                           #**        ++++#*#   **   *   ##    * *##         **#
+                                           ****# ***     #* **   *#  *   *   ** *#     *** #****
+                                                **  *    ***# **  *  *  *  **  ***    ****#
+                                                 *** ***  *#**  *# *#*#* #*  **#*  ***#***
+                                           *#            **#  **#*#*#-#**# **  #**#           ##
+                                         #**                #**#*#+:#.#:=**#**#                ++++
+                                        *****#                 ***--.:.##*#*                 +++++++
+                                        *****                  **::-.-.####*                 +++++++
+                                          ##          ++ *****##**#:=*=*.:#*#***** *#          ++++
+                                                     +++*  #**# **+#.**-#*# ***#  ***
+                                         #**#    #***  #***   **  *#***#*  **   ***#  ****    #***
+                                         *************#     **   *#  *   *   **     #** #**********
+                                          #**    ****#   **     *    *    *     **#  #****    *#*
+                                            **# #**    *       *     *     *       *    **   **
+                                          ******      **      *      *      *#      **     *****
+                                           *****   ***       *      +*+      *#      ***#  *****
+                                                   ***     #*     +++++++     *#     ***#
+                                                          #*     ++++++++      ##
+                                                      ******      +++++++      #*****
+                                                     *******#       +++        *******
+                                                     *******#       +++        *******
+                                                      *****         +++         *****
+                                                                    +++
+                                                                    +++
+                                                                    +++
+      +@@@@@@@      @@@     @@@@    @@  @@@@@@@     @@@@@@@  @@     +++   @@@@@@@@   @@@@    @@
+      =@@   @@@    @@@@@    @@@@@   @@  @@@   @@@   @@       @@     +++  @@@    @@@  @@@@@   @@
+      =@@     @@   @@ @@    @@ @@@  @@  @@@    @@@  @@       @@     +++ @@@      @@@ @@@@@@  @@
+      =@@     @@  @@   @@   @@  @@  @@  @@@     @@  @@@@@@   @@     +++ @@@      @@@ @@@ @@@ @@
+      =@@    @@@  @@@@@@@@  @@   @@ @@  @@@    @@@  @@       @@     +++  @@      @@  @@@  @@@@@
+      =@@   @@@  @@     @@@ @@    @@@@  @@@   @@@   @@       @@     +++  @@@    @@@  @@@   @@@@
+       @@@@@@   @@       @@ @@     @@@  @@@@@@      @@@@@@@  @@@@@@  +*    @@@@@     @@@    @@@
+      EOF
+
+vars:
+  LOCAL_IP:
+    sh: |
+      if [[ "{{OS}}" == "darwin" ]]; then
+        ipconfig getifaddr en0
+      else
+        hostname -I
+      fi
+  EXPO_APP_JSON_PATH: "{{.ROOT_DIR}}/pulsetape-ecg/app.json"
+  # These can be pulled from either the app.json file, if the repo is
+  # checked out locally, or the generated build metadata file, if
+  # running from a release image
+  PROD_BUILD_META_FILE_PATH: "{{.ROOT_DIR}}/meta/build_info.json"
+  APP_NAME_SHORT:
+    sh: |
+      if [[ -f "{{.EXPO_APP_JSON_PATH}}" ]]; then
+        node -p "require('{{.EXPO_APP_JSON_PATH}}').expo.name"
+      else
+        node -p "require('{{.PROD_BUILD_META_FILE_PATH}}').APP_NAME"
+      fi
+  APP_NAME_FULL_IOS:
+    sh: |
+      if [[ -f "{{.EXPO_APP_JSON_PATH}}" ]]; then
+        node -p "require('{{.EXPO_APP_JSON_PATH}}').expo.ios.bundleIdentifier"
+      else
+        node -p "require('{{.PROD_BUILD_META_FILE_PATH}}').APPLE_APP_ID"
+      fi
+
+includes:
+  app: Taskfile.app.yml
+  backend: Taskfile.backend.yml
+  me:
+    taskfile: Taskfile.me.yml
+    flatten: true
+    optional: true
+
+tasks:
+  show_logo_banner:
+    internal: true
+    run: 'once'
+    cmd: echo "$ASCII_LOGO"
+  #============================================================#
+  #======================= Help ===============================#
+  #============================================================#
+  default: task --list-all
+  #============================================================#
+  #============= Linting / Static Analysis ====================#
+  #============================================================#
+  check_dev_env:
+    desc: Check that the current dev environment meets requirements
+    run: 'once'
+    cmd: |
+      # Make sure artifacts dir exists
+      mkdir -p "{{.ROOT_DIR}}/artifacts"
+      echo_to_stderr() {
+        echo "$1" 1>&2
+      }
+      echo_to_stderr "=== Running Dev Environment Check ==="
+      return_code=0
+
+      if [[ -n "$CI" ]]; then
+        echo_to_stderr "⚠️ Skipping all dev environment checks; CI mode is on."
+        exit 0
+      fi
+
+      if [[ $IS_EC2_SERVER -eq 1 ]]; then
+        echo_to_stderr "⚠️ Detected EC2 environment; skipping local environment checks."
+        exit 0
+      fi
+
+      if ! [[ -f .env ]]; then
+        echo_to_stderr "❌ Missing .env file"
+        echo_to_stderr "   Please create one, based on .env.example"
+        return_code=1
+      fi
+
+      if [[ $SKIP_IOS_CHECKS -ne 1 ]]; then
+        IOS_FAIL=0
+        echo_to_stderr " -> Checking iOS environment"
+        if [[ "{{OS}}" != "darwin" ]]; then
+          echo_to_stderr "  ❌ iOS development is only supported on macOS"
+          return_code=1
+          IOS_FAIL=1
+        else
+          if ! (which xcodebuild > /dev/null); then
+            echo_to_stderr "  ❌ Missing Xcode command line tools"
+            echo_to_stderr "    See: https://developer.apple.com/xcode/"
+            return_code=1
+            IOS_FAIL=1
+          else
+            # Check xcode version itself
+            ACTIVE_XCODE_PATH="$(xcode-select --print-path)"
+            ACTIVE_XCODE_VERSION="$(xcodebuild -version | head -n 1 | awk '{print $2}')"
+            ACTIVE_XCODE_VERSION_MAJOR="$(echo $ACTIVE_XCODE_VERSION | cut -d. -f1)"
+            # Require >= 26.x
+            MIN_XCODE_MAJOR_VERSION=26
+            if ! (node -e "$ACTIVE_XCODE_VERSION_MAJOR >= $MIN_XCODE_MAJOR_VERSION || require('process').exit(1)"); then
+              echo_to_stderr "  ❌ Xcode version must be $MIN_XCODE_MAJOR_VERSION.x or higher"
+              echo_to_stderr "    Found version: $ACTIVE_XCODE_VERSION at path: $ACTIVE_XCODE_PATH"
+              echo_to_stderr "    (Hint: use 'sudo xcode-select -switch INSTALL_PATH' if you have multiple installed)"
+              return_code=1
+              IOS_FAIL=1
+            else
+              echo_to_stderr "  ✅ Xcode version $ACTIVE_XCODE_VERSION detected at path: $ACTIVE_XCODE_PATH"
+            fi
+          fi
+          if ! (which pod > /dev/null); then
+            echo_to_stderr "  ❌ Missing CocoaPods"
+            echo_to_stderr "    See: https://cocoapods.org/"
+            return_code=1
+            IOS_FAIL=1
+          fi
+        fi
+
+        if [[ $IOS_FAIL -eq 0 ]]; then
+          echo_to_stderr "  ✅ No iOS environment issues detected"
+        fi
+      fi
+
+
+      if [[ $SKIP_ANDROID_CHECKS -ne 1 ]]; then
+        ANDROID_FAIL=0
+        echo_to_stderr " -> Checking Android environment"
+        if ! (which adb > /dev/null); then
+          echo_to_stderr "  ❌ Missing ADB (Android Debug Bridge)"
+          echo_to_stderr "    See: https://developer.android.com/tools/adb"
+          return_code=1
+          ANDROID_FAIL=1
+        fi
+        if ! [[ -d $ANDROID_HOME ]]; then
+          echo_to_stderr "  ❌ Missing or invalid ANDROID_HOME environment variable"
+          return_code=1
+          ANDROID_FAIL=1
+        fi
+        if ! (java -version 2>&1 | grep --silent 17.58); then
+          echo_to_stderr "  ❌ Invalid Java Version"
+          return_code=1
+          ANDROID_FAIL=1
+        fi
+
+        if [[ $ANDROID_FAIL -eq 0 ]]; then
+          echo_to_stderr "  ✅ No Android environment issues detected"
+        fi
+      fi
+
+
+      echo -n "Python Environment | 🔎... " 1>&2
+      found_python_path=$(which python)
+      if ! (echo "$found_python_path" | grep --silent {{.ROOT_DIR}}/); then
+        echo_to_stderr "❌"
+        cat <<- EOF 1>&2
+      Your Python environment does not seem to be scoped correctly.
+        Found: $found_python_path
+        Does not match: {{.ROOT_DIR}}/
+      EOF
+        return_code=1
+      else
+        echo_to_stderr "✅"
+      fi
+      echo_to_stderr "======================================"
+      exit $return_code
+  lint:all:
+    deps: ['app:lint', 'backend:lint']
+    cmd: exit 0
+  type_check:all:
+    deps: ['app:type_check', 'backend:type_check']
+    cmd: |
+      echo "✅ Type-Checking Complete!"
+      exit 0
+  check_all:
+    deps: ['lint:all', 'type_check:all']
+    cmd: |
+      echo "✅ Linting Complete!"
+      exit 0
+  #============================================================#
+  #====================== Testing =============================#
+  #============================================================#
+  test:all:
+    deps: ['app:test', 'backend:test']
+    cmd: exit 0
+  #============================================================#
+  #====================== Running =============================#
+  #============================================================#
+  docker:prod:
+    cmd:  ./run-compose.sh {{.CLI_ARGS}}
+    env:
+      RUNTIME_ENV: prod
+  docker:dev:
+    cmd: ./run-compose.sh {{.CLI_ARGS}}
+    env:
+      RUNTIME_ENV: dev
+  #============================================================#
+  #============  Devops / convenient aliases ==================#
+  #============================================================#
+  aws:dev: |
+    RUNTIME_ENV=dev \
+      USE_SELF_SIGNED_SSL=0 \
+      BACKEND_DJANGO_HOST_URL=http://localhost:8000 \
+      HOST_URL="dev.dandelionmd.com" \
+      EXTRA_ALLOWED_HOSTS="18.218.172.191" \
+      task backend:run:dev
+  aws:pen_test: |
+    RUNTIME_ENV=prod \
+      USE_SELF_SIGNED_SSL=0 \
+      HOST_URL="dandelion-pen-test.innolitics.com" \
+      EXTRA_ALLOWED_HOSTS="3.128.98.114" \
+      ./run-compose.sh up
+  build:pen_test_app:
+    cmd: |
+      ./scripting.sh build_app \
+        --build-target Release \
+        --apple-provisioning-profile "PulseTape Development" \
+        --backend-api-base-url https://dandelion-pen-test.innolitics.com {{.CLI_ARGS}}
+    env:
+      EXPO_PUBLIC_FORCE_SIMULATOR_AVAILABLE: true
+  #============================================================#
+  #===================== Building =============================#
+  #============================================================#
+  run_script: ./scripting.sh {{.CLI_ARGS}}
+  build_all_prod:
+    deps: ['app:install', 'backend:install']
+    cmd: |
+      ./scripting.sh build_all_prod
+  load_release:
+    desc: Load a release tarball into Docker (reverses bundle_release)
+    cmd: ./scripting.sh load_release {{.CLI_ARGS}}
+  #============================================================#
+  #============== Emulation / Simulation ======================#
+  #============================================================#
+  run:emulator:
+    deps: ['app:install']
+    dir: ./pulsetape-ecg
+    cmd: npx tsx ./dev_tools/cli.ts emulate {{.CLI_ARGS}}
+    env:
+      DEBUG: bleno
+      EXPO_PUBLIC_ENABLE_DEBUG: true
+  build:simulator_files:
+    deps: ['app:install']
+    dir: ./pulsetape-ecg
+    cmd: npx --no-install tsx ./dev_tools/cli.ts buildSimulatorDataFilesFromCSV {{.CLI_ARGS}}
+  #============================================================#
+  #================== Debugging Utils =========================#
+  #============================================================#
+  decode_packet:
+    deps: ['app:install']
+    dir: ./pulsetape-ecg
+    desc: Decodes a base64 encoded packet payload
+    cmd: npx tsx ./dev_tools/cli.ts parse -- {{.CLI_ARGS}}
+  send_app_message_websocket:
+    deps: ['app:install']
+    dir: ./pulsetape-ecg
+    desc: Sends a payload to our custom expo dev plugin, over websockets
+    cmd: |
+      node << "EOF" - {{.CLI_ARGS}}
+      // @ts-check
+
+      const EXPO_WEBSOCKET = process.env.EXPO_WEBSOCKET || 'ws://localhost:8081/expo-dev-plugins/broadcast';
+
+      const argsArr = process.argv.slice(2);
+
+      if (!argsArr.length) {
+          console.error('No arguments received');
+          process.exit(1);
+      }
+
+      let pluginName = 'pulsetape-expo-plugin';
+      let pluginPayload = argsArr[0];
+
+      if (argsArr.length === 2) {
+          pluginName = argsArr[0];
+          pluginPayload = argsArr[1];
+      }
+
+      pluginPayload = pluginPayload !== undefined ? JSON.parse(pluginPayload) : undefined;
+
+      // Establish websocket to EXPO_WEBSOCKET, then send message, then close / do any necessary cleanup, before
+      // process.exit(0)
+
+      const ws = new WebSocket(EXPO_WEBSOCKET);
+      let wsResponseReceived = false;
+
+      ws.onopen = () => {
+          console.warn('WebSocket connected to', EXPO_WEBSOCKET);
+          const message = {
+              messageKey: {
+                  pluginName,
+                  method: 'message',
+              },
+              payload: pluginPayload,
+          };
+          ws.send(JSON.stringify(message));
+          console.warn('Sent message:', message);
+          // Wait for ack / response
+      };
+      ws.onerror = (error) => {
+          console.error('WebSocket error:', error);
+          process.exit(1);
+      };
+      ws.onclose = () => {
+          console.warn('WebSocket connection closed');
+          process.exit(0);
+      };
+      ws.onmessage = (event) => {
+          const data = JSON.parse(event.data);
+          console.warn('Received message from server:', data);
+
+          // This should be the only place where we emit to stdout, so this utility can be
+          // used with standard shell piping / redirection
+          console.log(JSON.stringify(data));
+
+          if (data.messageKey.pluginName !== pluginName || data.messageKey.method !== 'message') {
+              return;
+          }
+          wsResponseReceived = true;
+          ws.close();
+      };
+      EOF
+  send_app_message: |
+    task send_app_message_websocket -- {{.CLI_ARGS}}
+  set_app_backend_api_base_url: |
+    {{if contains "--aws" .CLI_ARGS }}
+      EXPO_PUBLIC_BACKEND_API_BASE_URL="https://dev.dandelionmd.com"
+    {{end}}
+    {{if contains "--broken" .CLI_ARGS }}
+      EXPO_PUBLIC_BACKEND_API_BASE_URL="http://thisdomainandtldcombodoesnotexist.dev"
+    {{end}}
+    if [[ -z "$EXPO_PUBLIC_BACKEND_API_BASE_URL" ]]; then
+      echo "Defaulting to local IP"
+      EXPO_PUBLIC_BACKEND_API_BASE_URL="http://{{.LOCAL_IP}}:8000"
+    fi
+    echo "API Endpoint set to $EXPO_PUBLIC_BACKEND_API_BASE_URL"
+    MSG_PAYLOAD=$(printf '{"command": "setBackendAPIOverride", "backendBaseUrl": "%s"}' "$EXPO_PUBLIC_BACKEND_API_BASE_URL")
+    task send_app_message -- "$MSG_PAYLOAD"

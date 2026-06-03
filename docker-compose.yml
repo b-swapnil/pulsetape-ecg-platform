@@ -1,0 +1,64 @@
+services:
+  nginx:
+    volumes:
+      # Should be configured through run-compose script
+      - "${SSL_CERT_FILE}:/etc/ssl/cert.pem"
+      - "${SSL_PRIVKEY_FILE}:/etc/ssl/privkey.pem"
+      - django-static:/opt/pulsetape-docker/backend/staticfiles:ro
+      # Unix socket for gunicorn; optional in dev, mandatory in prod
+      - gunicorn-socket:/run/gunicorn:ro
+    environment:
+      - HOST_URL
+      - BACKEND_DJANGO_HOST_URL
+    ports:
+      - "80:80"
+      - "443:443"
+  backend:
+    environment:
+      - IS_DOCKER=1
+      - EXTRA_ALLOWED_HOSTS
+    volumes:
+      # Note: Mounted one-level up from `backend` so path
+      # traversal works in both Docker and non-docker
+      - ${PWD}/.env:/opt/pulsetape-docker/.env
+      # gunicorn Unix socket
+      - gunicorn-socket:/run/gunicorn
+      # Volumes
+      - django-media:/opt/pulsetape-docker/backend/media
+      - django-static:/opt/pulsetape-docker/backend/staticfiles
+      - logs:/opt/pulsetape-docker/backend/logs
+    expose:
+      - 8000
+    depends_on:
+     - db
+  db:
+    image: postgres:17.5
+    restart: unless-stopped
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    expose:
+      - 5432
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+  heartkey-rhythm:
+    # WARNING: This is an x86 image only, and because it depends on some very specific `x86-64-v3` instructions, if you try to run it via Rosetta, it is likely to (currently) fail. Meaning, on an Apple Silicon device, you need to run it as x86 ***and*** with Rosetta translation for the Docker service ***disabled***
+    platform: linux/amd64
+    # Origin: us-south1-docker.pkg.dev/prj-bsec-ext-customer-com-7acc/dandelion-md/heartkey-rhythm@sha256:356bf388407d2ec6edca88df34ead8119847fa6b6cf4ac079c7b7df42c01470f
+    image: dandelion-heartkey-rhythm:sha256-356bf388407d2ec6edca88df34ead8119847fa6b6cf4ac079c7b7df42c01470f
+    # This needs to be manually downloaded and added as a local docker image
+    # Shared in Google Drive: https://drive.google.com/file/d/1VfrDdHUQ5p_hEUovPzYDrw_EgMStQIgq/view?usp=drive_link
+    pull_policy: never
+    expose:
+      - 8080
+volumes:
+  # User-uploaded / created files
+  django-media:
+  # Static files (Django Admin HTML, CSS, etc.)
+  django-static:
+  # Unix socket for gunicorn
+  gunicorn-socket:
+  logs:
+  db-data:
+

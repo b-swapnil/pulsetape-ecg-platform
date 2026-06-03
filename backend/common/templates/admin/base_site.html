@@ -1,0 +1,8 @@
+{% extends "admin/base_site.html" %}
+{% load static %} {# Essential for using the {% static %} template tag #}
+
+{% block extrastyle %}
+
+<link rel="stylesheet" type="text/css" href="{% static "styles/custom_admin.css" %}" />
+
+{% endblock %}

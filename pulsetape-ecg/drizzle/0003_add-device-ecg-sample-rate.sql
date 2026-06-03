@@ -1,0 +1,1 @@
+ALTER TABLE `devices` ADD `ecg_sample_rate_hz` real NOT NULL;

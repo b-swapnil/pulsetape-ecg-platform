@@ -1,0 +1,88 @@
+[project]
+name = "pulsetape"
+version = "0.4.0"
+description = ""
+authors = [{ name = "Swapnil", email = "info@example.com" }]
+requires-python = ">=3.13,<3.14"
+readme = "README.md"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+]
+dependencies = [
+    "django>=6.0.2,<7",
+    "numpy>=2.4.2,<3",
+    "django-utils-lib",
+    "django-simple-history>=3.11.0,<4",
+    "django-ninja>=1.5.3,<2",
+    "python-dotenv>=1.1.1,<2",
+    "psycopg[binary]>=3.2.10,<4",
+    "django-allauth>=65.14.2,<66",
+    "pydantic[email]>=2.12.5,<3",
+    "django-axes>=8.3.1,<9",
+    "h5py>=3.15.1,<4",
+    "requests>=2.32.5",
+    "pyjwt>=2.11.0",
+    "cryptography>=46.0.5",
+    "gunicorn>=25.1.0",
+    "django-cors-headers>=4.9.0",
+]
+
+[dependency-groups]
+dev = [
+    "bleak>=1.1.1,<2",
+    "matplotlib>=3.10.7,<4",
+    "mypy>=1.19.1,<2",
+    "django-stubs[compatible-mypy]>=5.2.9,<6",
+    "ruff>=0.14.0,<0.15",
+    "honcho>=2.0.0,<3",
+    "debugpy>=1.8.17,<2",
+    "pytest>=9.0.2,<10",
+    "pytest-xdist>=3.8.0,<4",
+    "pytest-django>=4.11.1,<5",
+    "filelock>=3.20.0,<4",
+    "datamodel-code-generator>=0.35.0,<0.36",
+    "scalene>=1.5.55,<2",
+    "types-requests>=2.32.4.20250913,<3",
+    "pandas>=2.3.3,<3",
+    "marimo>=0.19.8,<0.20",
+    "pyzmq>=27.1.0",
+    "wfdb>=4.3.1",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+django-utils-lib = { git = "https://github.com/innolitics/django-utils-lib.git", rev = "e9f8fb3457571fd43a901d514652335e81bb79fe" }
+
+[build-system]
+requires = ["uv_build>=0.9.15,<0.10.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["A", "E", "F", "I", "W"]
+unfixable = ["F841"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["common"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "rootproject.settings"
+log_level = "INFO"
+log_cli_level = "INFO"
+log_cli = true
+python_files = "test_*.py *_tests.py"
+django_find_project = false
+pythonpath = ". backend"
+testpaths = "backend/tests"
+auto_debug = true
+auto_debug_wait_for_connect = false
+mandate_requirement_markers = true
+reporting__omit_unexecuted_tests = false

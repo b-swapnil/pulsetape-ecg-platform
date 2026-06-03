@@ -1,0 +1,20 @@
+diff --git a/node_modules/nativewind/dist/tailwind/shadows.js b/node_modules/nativewind/dist/tailwind/shadows.js
+index 9e6109b..e5cb803 100644
+--- a/node_modules/nativewind/dist/tailwind/shadows.js
++++ b/node_modules/nativewind/dist/tailwind/shadows.js
+@@ -50,14 +50,7 @@ exports.shadows = (0, plugin_1.default)(({ matchUtilities, theme, ...rest }) =>
+             }
+             const { x, y, blur, color } = firstValid;
+             const shadow = {
+-                "--tw-shadow-color": value === "none" ? "#0000" : color,
+-                "-rn-shadow-color": "var(--tw-shadow-color)",
+-                "@rn-move -rn-shadow-offset-width \\&shadow-offset\\.width": "true",
+-                "-rn-shadow-offset-width": x,
+-                "@rn-move -rn-shadow-offset-height \\&shadow-offset\\.height": "true",
+-                "-rn-shadow-offset-height": y,
+-                "-rn-shadow-radius": blur ?? 0,
+-                "-rn-shadow-opacity": 1,
++                "-rn-box-shadow": `${x} ${y} ${blur ?? 0} ${color}`,
+             };
+             if (process.env.NATIVEWIND_OS === "android") {
+                 shadow["-rn-elevation"] = elevation;

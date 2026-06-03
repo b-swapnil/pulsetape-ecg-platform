@@ -1,0 +1,17 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+    /**
+    * NOTE: For this to work, it is required that the NativeWind config be set with `inlineRem: false`,
+    * (which we do in `metro.config.js`). This font-size will be applied to all `<Text>` elements,
+    * automatically, but in some (rare) instances, you might have to explicitly add a `text-base`
+    * class to get it to apply.
+    *
+    * The system / react-native default is 14px
+    *
+    * @see https://www.nativewind.dev/docs/tailwind/typography/font-size#disabling-inlinerem
+    */
+    font-size: 18px !important;
+}

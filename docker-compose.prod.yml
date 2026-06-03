@@ -1,0 +1,26 @@
+services:
+  nginx:
+    platform: linux/amd64
+    image: pulsetape.nginx
+    depends_on:
+      - backend
+    build:
+      context: ./nginx
+      dockerfile: ./Dockerfile
+  backend:
+    platform: linux/amd64
+    image: pulsetape.backend
+    build:
+      context: ./
+      dockerfile: ./backend/Dockerfile
+    environment:
+      - RUNTIME_ENV=prod
+      - BEHIND_NGINX=1
+      - FRONTEND_HOST=${HOST_URL_WITH_PROTOCOL:-https://nginx}
+    command: >
+      sh -c "
+        python manage.py collectstatic --clear --noinput &&
+        gunicorn --log-file ./logs/gunicorn.log --bind unix:/run/gunicorn/gunicorn.sock -w 4 --worker-class sync --timeout 120 --graceful-timeout 30 --max-requests 1000 --max-requests-jitter 50 'rootproject.wsgi:application'
+      "
+  db:
+    platform: linux/amd64

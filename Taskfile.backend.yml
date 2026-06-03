@@ -1,0 +1,172 @@
+version: '3'
+
+vars:
+  SCHEMA_JSON_PATH: "{{.ROOT_DIR}}/backend/api_schema.json"
+  SCHEMA_TS_PATH: "{{.ROOT_DIR}}/pulsetape-ecg/types/api.ts"
+
+tasks:
+  #============================================================#
+  #================= Setup / install ==========================#
+  #============================================================#
+  install:
+    deps: [':check_dev_env']
+    sources:
+      - pyproject.toml
+      - uv.lock
+    cmd: uv sync
+  #============================================================#
+  #============= Linting / Static Analysis ====================#
+  #============================================================#
+  type_check:
+    deps: [install]
+    sources:
+      - backend/**/*.py
+    cmd: uv run mypy backend
+  lint:
+    deps: [install]
+    sources:
+      - backend/**/*.py
+    cmd: uv run ruff check backend
+  #============================================================#
+  #====================== Running =============================#
+  #============================================================#
+  manage:
+    deps: [':check_dev_env']
+    dir: ./backend
+    interactive: true
+    cmd: uv run python manage.py {{.CLI_ARGS}}
+  run:dev:
+    cmd: |
+      task docker:dev -- stop
+      EXEC_MODE="docker_full"
+
+      while true; do
+        cat << EOF
+      How would you like to run the application?
+
+      [Dd]ockerized completely / ENTER
+          Uses the (dev) docker compose and dockerfiles for every service
+      [Pp]artially dockerized
+          Uses some local runtimes to speed up execution
+      EOF
+
+        read -r answer
+        case $answer in
+          [Dd]*) break ;;
+          [Pp]*) EXEC_MODE="docker_partial" && break ;;
+          "") break ;;
+        esac
+      done
+
+      if [[ "$EXEC_MODE" == "docker_partial" ]]; then
+        procfile=$(cat << "EOF"
+      mailpit: task docker:dev -- up mailpit
+      db: task docker:dev -- up db
+      heartkey: task docker:dev -- up heartkey-rhythm
+      nginx: task docker:dev -- up nginx
+      # Let DB spin up first
+      backend: until docker ps | grep "pulsetape-db"; do echo 'Waiting for db...' && sleep 1; done; echo "DB ready!" && task backend:run:server
+      EOF
+      )
+        echo "$procfile" | uv run honcho --env /dev/null/.env --procfile /dev/fd/0 start
+      else
+        task docker:dev -- up
+      fi
+    env:
+      RUNTIME_ENV: dev
+      EXTRA_ALLOWED_HOSTS: "{{.LOCAL_IP}}"
+      BACKEND_DJANGO_HOST_URL: http://host.docker.internal:8000
+  run:prod:
+    cmd: task docker:prod -- up
+    env:
+      RUNTIME_ENV: prod
+  run:server:
+    dir: ./backend
+    cmd: |
+      if [[ "$PROFILER" == "scalene" ]]; then
+        echo "WARNING: Running with profiler enabled"
+        uv run python -m scalene manage.py runserver --noreload --nothreading 0.0.0.0:8000
+      else
+        uv run python manage.py runserver 0.0.0.0:8000
+      fi
+    env:
+      RUNTIME_ENV: dev
+      EXTRA_ALLOWED_HOSTS: "{{.LOCAL_IP}}"
+      B_SECUR_HEARTKEY_CLOUD_API_BASE: http://localhost:8080
+  #============================================================#
+  #===================== Database =============================#
+  #============================================================#
+  db:reset:danger:
+    desc: (DANGER) Completely drops and recreates the entire database
+    cmd: |
+      task docker:dev -- up -d db
+      task docker:dev -- exec db dropdb --username "$POSTGRES_USER" "$POSTGRES_DB" || true
+      task docker:dev -- exec db createdb --username "$POSTGRES_USER" "$POSTGRES_DB"
+      task backend:manage -- migrate
+      task backend:db:seed
+  db:seed:
+    desc: Push dummy data to the database
+    cmd: |
+      task backend:manage -- run_data_seeder auto_confirm
+  #============================================================#
+  #===================== Building =============================#f
+  #============================================================#
+  build:heartkey_pydantic:
+    deps: ['install']
+    desc: Generates pydantic schema models from HeartKey OpenAPI spec JSON Schema
+    cmd: |
+      : ${HEARTKEY_OPENAPI_SPEC_JSON_PATH:="{{.ROOT_DIR}}/scratch/heartkey_rhythm_integration_guide_4.3.0/build/openapi-specification.yaml"}
+      # Note: TypedDict is used instead of `--output-model-type pydantic_v2.BaseModel`,
+      # because it (seems) not possible to easily combine completely optional (e.g. `NotRequired[]`)
+      # fields with pydantic nullable fields, whereas that is supported out-of-the-box with TypedDict
+      datamodel-codegen \
+        --input "$HEARTKEY_OPENAPI_SPEC_JSON_PATH" --input-file-type openapi \
+        --strip-default-none \
+        --formatters isort ruff-format black \
+        --output-model-type typing.TypedDict \
+        --output "{{.ROOT_DIR}}/backend/vendored/heartkey_schema.py"
+  build:types:
+    desc: This generates OpenAPI / Swagger JSON Schema, and derived TypeScript definitions
+    cmd: |
+      # Generate an OpenAPI JSON schema dump
+      task backend:manage -- export_openapi_schema --output "{{.SCHEMA_JSON_PATH}}"
+
+      # Convert API Schema JSON to TypeScript definitions
+      pushd pulsetape-ecg
+      # WARNING: Currently, docstrings only get preserved on higher-level objects (endpoints)
+      # (this might be tied to the lack of YML export support, TBD)
+      npx --no-install openapi-typescript "{{.SCHEMA_JSON_PATH}}" -o "{{.SCHEMA_TS_PATH}}"
+      # Auto-format the newly generated TS file
+      task app:lint:fix -- "{{.SCHEMA_TS_PATH}}"
+  build:styles:
+    deps: [':app:install']
+    cmd: |
+      # Use tailwind CLI directly
+      npx --no-install --prefix ./pulsetape-ecg tailwindcss \
+        --config "{{.DJANGO_TAILWIND_CONFIG_PATH}}" \
+        --content "{{.DJANGO_CONTENT_PATTERN}}" \
+        --input ./backend/styles/custom_admin.css \
+        --output ./backend/static/styles/custom_admin.css \
+        --minify
+
+      # Make sure Django collects the updated copy
+      task backend:manage -- collectstatic --noinput
+    vars:
+      DJANGO_TAILWIND_CONFIG_PATH: ./pulsetape-ecg/tailwind.config.django.ts
+      DJANGO_CONTENT_PATTERN: ./backend/styles/**/*.{css}
+  #============================================================#
+  #====================== Testing =============================#
+  #============================================================#
+  test:
+    dir: .
+    deps: [install]
+    env:
+      RUNTIME_ENV: test
+      EMAIL_PROVIDER: in_memory
+    cmd: |
+      # Run parallelized tests, with xdist
+      echo "Running parallelized tests"
+      django_utils_lib_REPORTING__CSV_EXPORT_PATH="$PWD/artifacts/pytest_test_report.csv" uv run pytest \
+        -n auto \
+        --capture=tee-sys --color=yes \
+        {{.CLI_ARGS}} backend/tests

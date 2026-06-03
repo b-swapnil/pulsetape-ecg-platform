@@ -1,0 +1,21 @@
+{% extends "clinics/base_template.html" %}
+{% block content %}
+
+<div style="text-align: left">
+    <p>Hello,</p>
+
+    <p>
+        Final report generation has been initiated for patient
+        <strong>{{ patient_display_name }}</strong> in your clinic
+        <strong>{{ clinic_name }}</strong> (code: <strong>{{ clinic_code }}</strong>).
+    </p>
+
+    <p>
+        You will be notified when the report is available. You can check
+        status in the Dandelion clinician portal.
+    </p>
+
+    <p style="line-height: 1.3rem;">Warm regards,<br/>The Dandelion Team</p>
+</div>
+
+{% endblock %}

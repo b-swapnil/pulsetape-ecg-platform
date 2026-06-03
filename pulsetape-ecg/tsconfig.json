@@ -1,0 +1,27 @@
+{
+    "extends": "expo/tsconfig.base",
+    "compilerOptions": {
+        "strict": true,
+        "baseUrl": ".",
+        "paths": {
+            "@/*": ["./*"],
+            "@/common": ["./common"],
+            "@/ble_spec": ["./ble_spec/index.ts"],
+            "@/ble_devices": ["./ble_devices"],
+            "@store": ["./store"],
+            "@types": ["./types"],
+            "@components/*": ["./components/*"],
+            "@gluestack/*": ["./components/vendor/gluestack/*"],
+            "tailwind.config": ["./tailwind.config.ts"]
+        }
+    },
+    "include": [
+        "**/*.ts",
+        "**/*.tsx",
+        ".expo/types/**/*.ts",
+        "expo-env.d.ts",
+        "nativewind-env.d.ts",
+        "jest.config.js",
+        "__mocks__/react-native-quick-base64.js"
+    ]
+}

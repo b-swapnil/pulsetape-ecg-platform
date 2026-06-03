@@ -1,0 +1,24 @@
+{% extends "clinics/base_template.html" %}
+{% block content %}
+
+<div style="text-align: left">
+    <p>Hello,</p>
+
+    <p>
+        A new patient has enrolled in your clinic
+        <strong>{{ clinic_name }}</strong> (code: <strong>{{ clinic_code }}</strong>).
+    </p>
+
+    <p>
+        <strong>Patient name:</strong> {{ patient_display_name }}
+    </p>
+
+    <p>
+        You can view this patient's information by logging into the
+        Dandelion clinician portal.
+    </p>
+
+    <p style="line-height: 1.3rem;">Warm regards,<br/>The Dandelion Team</p>
+</div>
+
+{% endblock %}

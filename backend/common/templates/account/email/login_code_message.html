@@ -1,0 +1,19 @@
+{# For txt version, see `allauth/templates/account/email/login_code_message.txt` #}
+{% extends "account/email/base_template.html" %}
+{% block content %}
+
+<div style="text-align: left">
+    <p>Hi {{ first_name }},</p>
+
+    <p>Use the following one-time password (OTP) to verify your identity and continue with your Dandelion login:</p>
+
+    <p><strong>{{ code }}</strong></p>
+
+    <p>
+        This code will expire in 10 minutes for your security. If you didn't request this verification, please ignore this email.
+    </p>
+
+    <p style="line-height: 1.3rem;">Warm regards,<br/>The Dandelion Team</p>
+</div>
+
+{% endblock %}

@@ -1,0 +1,67 @@
+services:
+  nginx:
+    image: nginx:1.29.5
+    volumes:
+      # Bind-mount, so you don't have to rebuild between edits
+      # (NOTE: This must end in .template for the pre-configured envsubst usage
+      # to kick-in)
+      - ${PWD}/nginx/nginx.dev.conf.template:/etc/nginx/templates/pulsetape-default.conf.template
+      # The default nginx image ships a default.conf that also listens on :80.
+      # Mount /dev/null over it to suppress the "conflicting server name" warning.
+      - /dev/null:/etc/nginx/conf.d/default.conf
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+  backend:
+    image: pulsetape.backend.dev
+    build:
+      context: ./
+      dockerfile: ./backend/dev.Dockerfile
+    environment:
+      - RUNTIME_ENV=dev
+      - DEBUGPY_PORT_DJANGO=5678
+      - SMTP_HOST=mailpit
+      - SMTP_PORT=1025
+      - B_SECUR_HEARTKEY_CLOUD_API_BASE=http://heartkey-rhythm:8080/api/v1
+    command: >
+      bash -c '
+        python manage.py migrate &&
+        python manage.py collectstatic --clear --noinput &&
+        python manage.py runserver 0.0.0.0:8000
+      '
+    volumes:
+      # Bind-mount the entire backend source code in dev mode
+      - ${PWD}/backend:/opt/pulsetape-docker/backend
+      # Except, don't bind mount non-code things we can share
+      # Override dev mounts
+      - django-media:/opt/pulsetape-docker/backend/media
+      - logs:/opt/pulsetape-docker/backend/logs
+    ports:
+      # Django live-server
+      - "8000:8000"
+      # debugpy
+      - "5678:5678"
+  db:
+    # For development, expose to host
+    ports:
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      # Web UI
+      - "${MAILPIT_UI_HOST_PORT:-8025}:8025"
+      # SMTP
+      - "${MAILPIT_SMTP_HOST_PORT:-1025}:1025"
+    environment:
+      - MP_UI_TLS_CERT=/etc/ssl/cert.pem
+      - MP_UI_TLS_KEY=/etc/ssl/privkey.pem
+      - MP_UI_AUTH_FILE=/etc/mailpit/web-ui-logins
+    volumes:
+      - "${SSL_CERT_FILE}:/etc/ssl/cert.pem"
+      - "${SSL_PRIVKEY_FILE}:/etc/ssl/privkey.pem"
+      - ${PWD}/mailpit-ui-logins.txt:/etc/mailpit/web-ui-logins
+  heartkey-rhythm:
+    build:
+      context: ./backend/heartkey_mock
+    image: heartkey-rhythm-mock:latest
+    ports:
+      - 8080:8080

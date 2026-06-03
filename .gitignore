@@ -1,0 +1,72 @@
+# dependencies
+node_modules/
+.venv/
+
+# Python
+*.pyc
+__pycache__/
+__marimo__/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+**/.kotlin/sessions/*
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+
+# local env files / secrets
+*.pem
+*-logins.txt
+.env
+.env*.local
+Taskfile.me.yml
+
+# typescript
+*.tsbuildinfo
+
+# Build artifacts
+.task/
+**/staticfiles/
+backend/api_schema.json
+artifacts/
+build
+
+# IDE settings
+.vscode/*
+!.vscode/*.sample.*
+!.vscode/extensions.json
+**/*.xcworkspace/**/WorkspaceSettings.xcsettings
+
+# Logs
+logs/
+
+# Runtime artifacts / user files
+backend/media/
+pulsetape-ecg/build_info.json
+
+# Misc.
+scratch
+scratch.*
+data_*_*.*
+*.sqlite3
+backend/profile.json
+backend/profile.html

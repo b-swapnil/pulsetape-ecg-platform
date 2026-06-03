@@ -1,0 +1,57 @@
+# Nginx default filesize limit is only 1MB
+client_max_body_size 200M;
+
+# Timeouts for large file uploads (default 60s is too short for 200MB uploads)
+client_body_timeout 300;
+send_timeout 300;
+proxy_read_timeout 300;
+proxy_send_timeout 300;
+
+# Hide nginx version number
+server_tokens off;
+
+# modern SSL configuration
+# https://ssl-config.mozilla.org/#server=nginx
+# https://www.secopsolution.com/blog/nginx-security-hardening-guide
+ssl_protocols TLSv1.3;
+ssl_ecdh_curve X25519:prime256v1:secp384r1;
+ssl_prefer_server_ciphers on;
+
+# Protect against DDOS attacks
+# WARNING: This should be set *higher* than whatever API rate limit is set in the ninja API
+limit_req_zone "$binary_remote_addr:$http_x_forwarded_for" zone=backend:20m rate=120r/s;
+
+
+server {
+    listen 80 default_server;
+    server_name  ${HOST_URL};
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+
+    server_name  ${HOST_URL};
+
+    ssl_certificate /etc/ssl/cert.pem;
+    ssl_certificate_key /etc/ssl/privkey.pem;
+
+    location / {
+        proxy_pass ${BACKEND_DJANGO_HOST_URL};
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # Protect against DDOS attacks
+        limit_req zone=backend burst=5 nodelay;
+    }
+
+    location /static/ {
+        alias /opt/pulsetape-docker/backend/staticfiles/;
+    }
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Frame-Options "SAMEORIGIN";
+    add_header X-Content-Type-Options "nosniff" always;
+}
